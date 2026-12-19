@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Bead Studio · Tapestry designer</title>
+  <link rel="stylesheet" href="style.css" />
+  <header>
+    <strong><svg width="32" height="32" id="logo"></svg>Bead Studio</strong>
+    <input
+      id="name"
+      maxlength="90"
+      aria-label="Project name"
+      title="Rename project"
+    />
+    <button id="theme" aria-label="Dark mode" title="Dark mode"></button>
+    <button id="fresh" data-i="plus">New</button
+    ><button id="open" data-i="folder">Open</button
+    ><button id="save" data-i="save">Save</button>
+    <button id="export" class="primary" data-i="download">Export</button>
+  </header>
+  <main>
+    <nav id="tools"></nav>
+    <section>
+      <div class="bar">
+        <button id="undo" title="Undo (Ctrl Z)" data-i="undo"></button
+        ><button id="redo" title="Redo (Ctrl Y)" data-i="redo"></button>
+        <button id="size" data-i="resize"></button
+        ><button id="edit" data-i="flip">Edit</button>
+        <button id="import" data-i="photo">Import image</button>
+      </div>
+      <div id="stage">
+        <canvas id="art"></canvas>
+        <div id="aim" hidden></div>
+        <div class="floating">
+          <button id="minus" data-i="minus" title="Zoom out"></button
+          ><button id="zoom" title="Reset to 100%"></button
+          ><button id="plus" data-i="plus" title="Zoom in"></button
+          ><button id="fit" title="Fit design" data-i="fit"></button>
+        </div>
+      </div>
+      <footer>
+        <span id="tool"></span><span id="coords"></span><span id="total"></span>
+      </footer>
+    </section>
+    <aside>
+      <div class="panel">
+        <h3>View</h3>
+        <div class="group" id="modes">
+          <button>Pixels</button><button>Beads</button><button>Pattern</button>
+        </div>
+        <label class="row"
+          >Grid lines<input type="checkbox" id="lines"
+        /></label>
+      </div>
+      <div class="panel">
+        <h3>
+          Color palette
+          <button id="manage" title="Manage palette" data-i="more"></button>
+        </h3>
+        <div id="colors"></div>
+        <div class="row">
+          <input type="color" id="picker" aria-label="Choose color" /><input
+            id="hex"
+            maxlength="7"
+            aria-label="Hex color"
+          /><button
+            id="add"
+            data-i="plus"
+            title="Add color to palette"
+          ></button>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>
+          Materials<button
+            id="settings"
+            data-i="settings"
+            title="Strand settings"
+          ></button>
+        </h3>
+        <div id="stats"></div>
+        <div id="inventory"></div>
+        <button id="plan" class="wide" data-i="list">Strand plan</button>
+      </div>
+    </aside>
+  </main>
+  <dialog>
+    <form>
+      <h2>
+        <span></span
+        ><button type="button" id="close" aria-label="Close">×</button>
+      </h2>
+      <div id="body"></div>
+      <button id="apply" class="primary wide"></button>
+    </form>
+  </dialog>
+  <input
+    type="file"
+    id="image"
+    hidden
+    accept="image/png,image/jpeg,image/webp"
+  />
+  <input type="file" id="json" hidden accept=".json" />
+  <div id="message" role="status"></div>
+  <article></article>
+
+  <footer class="studio-footer">
+    <span>BEAD STUDIO / v1.1</span>
+
+    <div class="footer-brand">
+        <span>crafted by</span>
+        <svg viewBox="0 0 32 32" width="24" height="24"
+             aria-hidden="true">
+            <path d="M2 23 L10 15 Q9 7 17 7 Q23 7 25 12
+                     L30 14 L24 16 Q22 24 12 24 Z"
+                  fill="currentColor"/>
+            <circle cx="21" cy="11" r="1" fill="#999"/>
+        </svg>
+        <strong>finchdogJr</strong>
+        <span>© 2026</span>
+    </div>
+</footer>
+
+  <script src="script.js"></script>
+</html>
