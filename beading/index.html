@@ -4,122 +4,214 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Bead Studio · Tapestry designer</title>
   <link rel="stylesheet" href="style.css" />
-  <header>
-    <strong><svg width="32" height="32" id="logo"></svg>Bead Studio</strong>
+  <body>
+    <header>
+      <strong><svg width="32" height="32" id="logo"></svg>Bead Studio</strong>
+      <input
+        id="name"
+        maxlength="90"
+        aria-label="Project name"
+        title="Rename project"
+      />
+      <button id="theme" aria-label="Dark mode" title="Dark mode"></button>
+      <button id="fresh" data-i="plus">New</button
+      ><button id="open" data-i="folder">Open</button
+      ><button id="save" data-i="save">Save</button>
+      <button id="export" class="primary" data-i="download">Export</button>
+    </header>
+    <main>
+      <nav id="tools"></nav>
+      <section>
+        <div class="bar">
+          <button id="undo" title="Undo (Ctrl Z)" data-i="undo"></button
+          ><button id="redo" title="Redo (Ctrl Y)" data-i="redo"></button>
+          <button id="size" data-i="resize"></button
+          ><button id="edit" data-i="flip">Edit</button>
+          <button id="import" data-i="photo">Import image</button>
+          <label id="build-view-wrap" hidden
+            >View
+            <select id="build-view" aria-label="Canvas display">
+              <option value="0">Pixels</option>
+              <option value="1">Beads</option>
+              <option value="2">Pattern</option>
+            </select>
+          </label>
+          <button id="build" data-i="focus" aria-pressed="false">
+            Build mode
+          </button>
+        </div>
+        <div id="stage">
+          <canvas id="art"></canvas>
+          <div id="aim" hidden></div>
+          <div class="floating">
+            <button id="minus" data-i="minus" title="Zoom out"></button
+            ><button id="zoom" title="Reset to 100%"></button
+            ><button id="plus" data-i="plus" title="Zoom in"></button
+            ><button id="fit" title="Fit design" data-i="fit"></button>
+          </div>
+        </div>
+        <div id="build-controls" hidden>
+          <div class="build-progress-head">
+            <div>
+              <span id="build-location"></span
+              ><small id="build-completion"></small>
+            </div>
+            <button
+              id="build-sound"
+              type="button"
+              aria-label="Toggle sound"
+              aria-pressed="true"
+              title="Toggle sound"
+            ></button>
+          </div>
+          <input
+            type="range"
+            id="build-slider"
+            min="1"
+            max="56"
+            value="1"
+            aria-label="Current column"
+          />
+          <div class="build-actions">
+            <button id="build-back" type="button" data-i="left">Back</button>
+            <button
+              class="primary"
+              id="build-done"
+              type="button"
+              data-i="check"
+            >
+              Done &amp; next
+            </button>
+            <button id="build-next" type="button">Next</button>
+          </div>
+          <div
+            id="build-meter"
+            role="progressbar"
+            aria-label="Build positions completed"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <div></div>
+          </div>
+        </div>
+        <footer>
+          <span id="tool"></span><span id="coords"></span
+          ><span id="total"></span>
+          <span class="footer-brand" title="Designed by finchdogJr">
+            <svg width="19" height="19" viewBox="0 0 32 32" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M2 23 10 15Q9 7 17 7Q23 7 25 12L30 14 24 16Q22 24 12 24Z"
+              />
+              <circle cx="21" cy="11" r="1.2" fill="var(--bird-eye, #fff)" />
+            </svg>
+            <span>finchdogJr</span>
+          </span>
+        </footer>
+      </section>
+      <aside>
+        <div id="build-panel" hidden>
+          <div class="panel">
+            <h3>Build pattern</h3>
+            <div class="group" id="build-axis" aria-label="Build direction">
+              <button type="button" data-axis="columns" aria-pressed="true">
+                Columns
+              </button>
+              <button type="button" data-axis="rows" aria-pressed="false">
+                Rows
+              </button>
+            </div>
+            <div class="row build-direction">
+              <label for="build-order">Thread from</label>
+              <select id="build-order">
+                <option value="forward">Top to bottom</option>
+                <option value="reverse">Bottom to top</option>
+              </select>
+            </div>
+            <div id="build-stats"></div>
+            <div id="build-state" class="build-state" role="status"></div>
+          </div>
+          <div class="panel">
+            <h3>Gather beads</h3>
+            <div id="build-inventory"></div>
+          </div>
+          <div class="panel">
+            <h3>Threading order</h3>
+            <p id="build-order-note" class="build-hint"></p>
+            <div id="build-sequence"></div>
+          </div>
+          <div class="panel">
+            <p class="build-hint">
+              Click the canvas or use ← / → to change position. Save the project
+              to keep your progress.
+            </p>
+            <button id="build-reset" type="button" class="wide">
+              Reset progress
+            </button>
+          </div>
+        </div>
+        <div class="panel design-panel">
+          <h3>View</h3>
+          <div class="group" id="modes">
+            <button>Pixels</button><button>Beads</button
+            ><button>Pattern</button>
+          </div>
+          <label class="row"
+            >Grid lines<input type="checkbox" id="lines"
+          /></label>
+        </div>
+        <div class="panel design-panel">
+          <h3>
+            Color palette
+            <button id="manage" title="Manage palette" data-i="more"></button>
+          </h3>
+          <div id="colors"></div>
+          <div class="row">
+            <input type="color" id="picker" aria-label="Choose color" /><input
+              id="hex"
+              maxlength="7"
+              aria-label="Hex color"
+            /><button
+              id="add"
+              data-i="plus"
+              title="Add color to palette"
+            ></button>
+          </div>
+        </div>
+        <div class="panel design-panel">
+          <h3>
+            Materials<button
+              id="settings"
+              data-i="settings"
+              title="Strand settings"
+            ></button>
+          </h3>
+          <div id="stats"></div>
+          <div id="inventory"></div>
+          <button id="plan" class="wide" data-i="list">Strand plan</button>
+        </div>
+      </aside>
+    </main>
+    <dialog>
+      <form>
+        <h2>
+          <span></span
+          ><button type="button" id="close" aria-label="Close">×</button>
+        </h2>
+        <div id="body"></div>
+        <button id="apply" class="primary wide"></button>
+      </form>
+    </dialog>
     <input
-      id="name"
-      maxlength="90"
-      aria-label="Project name"
-      title="Rename project"
+      type="file"
+      id="image"
+      hidden
+      accept="image/png,image/jpeg,image/webp"
     />
-    <button id="theme" aria-label="Dark mode" title="Dark mode"></button>
-    <button id="fresh" data-i="plus">New</button
-    ><button id="open" data-i="folder">Open</button
-    ><button id="save" data-i="save">Save</button>
-    <button id="export" class="primary" data-i="download">Export</button>
-  </header>
-  <main>
-    <nav id="tools"></nav>
-    <section>
-      <div class="bar">
-        <button id="undo" title="Undo (Ctrl Z)" data-i="undo"></button
-        ><button id="redo" title="Redo (Ctrl Y)" data-i="redo"></button>
-        <button id="size" data-i="resize"></button
-        ><button id="edit" data-i="flip">Edit</button>
-        <button id="import" data-i="photo">Import image</button>
-      </div>
-      <div id="stage">
-        <canvas id="art"></canvas>
-        <div id="aim" hidden></div>
-        <div class="floating">
-          <button id="minus" data-i="minus" title="Zoom out"></button
-          ><button id="zoom" title="Reset to 100%"></button
-          ><button id="plus" data-i="plus" title="Zoom in"></button
-          ><button id="fit" title="Fit design" data-i="fit"></button>
-        </div>
-      </div>
-      <footer>
-        <span id="tool"></span><span id="coords"></span><span id="total"></span>
-      </footer>
-    </section>
-    <aside>
-      <div class="panel">
-        <h3>View</h3>
-        <div class="group" id="modes">
-          <button>Pixels</button><button>Beads</button><button>Pattern</button>
-        </div>
-        <label class="row"
-          >Grid lines<input type="checkbox" id="lines"
-        /></label>
-      </div>
-      <div class="panel">
-        <h3>
-          Color palette
-          <button id="manage" title="Manage palette" data-i="more"></button>
-        </h3>
-        <div id="colors"></div>
-        <div class="row">
-          <input type="color" id="picker" aria-label="Choose color" /><input
-            id="hex"
-            maxlength="7"
-            aria-label="Hex color"
-          /><button
-            id="add"
-            data-i="plus"
-            title="Add color to palette"
-          ></button>
-        </div>
-      </div>
-      <div class="panel">
-        <h3>
-          Materials<button
-            id="settings"
-            data-i="settings"
-            title="Strand settings"
-          ></button>
-        </h3>
-        <div id="stats"></div>
-        <div id="inventory"></div>
-        <button id="plan" class="wide" data-i="list">Strand plan</button>
-      </div>
-    </aside>
-  </main>
-  <dialog>
-    <form>
-      <h2>
-        <span></span
-        ><button type="button" id="close" aria-label="Close">×</button>
-      </h2>
-      <div id="body"></div>
-      <button id="apply" class="primary wide"></button>
-    </form>
-  </dialog>
-  <input
-    type="file"
-    id="image"
-    hidden
-    accept="image/png,image/jpeg,image/webp"
-  />
-  <input type="file" id="json" hidden accept=".json" />
-  <div id="message" role="status"></div>
-  <article></article>
-
-  <footer class="studio-footer">
-    <span>BEAD STUDIO / v1.1</span>
-
-    <div class="footer-brand">
-        <span>crafted by</span>
-        <svg viewBox="0 0 32 32" width="24" height="24"
-             aria-hidden="true">
-            <path d="M2 23 L10 15 Q9 7 17 7 Q23 7 25 12
-                     L30 14 L24 16 Q22 24 12 24 Z"
-                  fill="currentColor"/>
-            <circle cx="21" cy="11" r="1" fill="#999"/>
-        </svg>
-        <strong>finchdogJr</strong>
-        <span>© 2026</span>
-    </div>
-</footer>
-
-  <script src="script.js"></script>
+    <input type="file" id="json" hidden accept=".json" />
+    <div id="message" role="status"></div>
+    <article></article>
+    <script src="script.js"></script>
+  </body>
 </html>
