@@ -1,3 +1,12 @@
-# Toolbox
+# Bead Studio
 
-Small browser-based utilities built with AI for personal projects, quick helpers, and UI experiments. Runs client-side with no accounts or backend.
+A little tool for designing beaded tapestries and turning pixel art into physical beadwork.
+
+- Draw patterns or import images
+- Calculate beads and string needed
+- Follow your pattern strand by strand
+- Save and export designs
+
+Just open `index.html` in your browser. No installation needed.
+
+Made by finchdogJr.
