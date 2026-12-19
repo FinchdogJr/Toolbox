@@ -3,6 +3,12 @@ const $ = (id) => document.getElementById(id),
   canvas = $("art"),
   ctx = canvas.getContext("2d");
 const paths = {
+  focus: "M3 5v14M21 5v14M9 3h6v18H9z",
+  left: "M19 12H5m7-7-7 7 7 7",
+  right: "M5 12h14m-7-7 7 7-7 7",
+  check: "M4 12l5 5L20 6",
+  volume: "M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12",
+  mute: "M3 9h4l5-4v14l-5-4H3zM16 9l5 6m0-6-5 6",
   moon: "M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Z",
   sun: "M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",
   plus: "M12 5v14M5 12h14",
@@ -173,7 +179,12 @@ const idx = (x, y) => y * p.w + x,
   inside = (x, y) => x >= 0 && y >= 0 && x < p.w && y < p.h;
 const clamp = (a, b, c) => Math.min(c, Math.max(a, b));
 function snapshot() {
-  return { ...p, cells: p.cells.slice(), palette: p.palette.slice() };
+  return {
+    ...p,
+    cells: p.cells.slice(),
+    palette: p.palette.slice(),
+    progress: p.progress ? structuredClone(p.progress) : undefined,
+  };
 }
 function record(state) {
   historyBack.push(state);
@@ -186,17 +197,25 @@ function record(state) {
     historyBack.shift();
 }
 function change(fn, fitView = false) {
-  record(snapshot());
+  const before = snapshot(),
+    original = p;
+  record(before);
   fn();
+  if (p === original) invalidateProgress(before);
   refresh(fitView);
 }
 function undoing(from, to) {
-  if (!from.length || drag) return;
+  if (!from.length || drag || building) return;
   const q = from.pop();
   to.push(snapshot());
   sel = null;
   let resize = p.w !== q.w || p.h !== q.h;
+  const old = p;
   p = q;
+  if (!resize && old.name === q.name) {
+    p.progress = old.progress;
+    invalidateProgress(old);
+  }
   refresh(resize);
 }
 $("undo").onclick = () => undoing(historyBack, ahead);
@@ -265,7 +284,8 @@ function aim() {
   const el = $("aim");
   const x = pointer ? Math.floor((pointer.x - ox) / scale) : -1,
     y = pointer ? Math.floor((pointer.y - oy) / scale) : -1;
-  const visible = inside(x, y) && tool !== "Pan" && drag?.k !== "Pan" && !space;
+  const visible =
+    !building && inside(x, y) && tool !== "Pan" && drag?.k !== "Pan" && !space;
   el.hidden = !visible;
   $("coords").textContent = visible ? "X " + (x + 1) + "   Y " + (y + 1) : "";
   if (visible)
@@ -355,7 +375,8 @@ function render(g, s, l, t, w, h, mode, grid, screen = false) {
       }
     }
   }
-  if (screen && sel) {
+  if (screen && building) renderFocus(g, s);
+  if (screen && sel && !building) {
     g.strokeStyle = "#005cfa";
     g.lineWidth = 2;
     g.setLineDash([6, 3]);
@@ -382,6 +403,13 @@ const shortcuts = {
   Pan: "H",
 };
 function choose(k) {
+  if (building) {
+    if (k === "Pan") {
+      buildPan = !buildPan;
+      syncBuildToolbar();
+    }
+    return;
+  }
   tool = k;
   $("tool").textContent = k;
   canvas.style.cursor = k === "Pan" ? "grab" : "crosshair";
@@ -442,6 +470,16 @@ function point(e) {
 let space = false;
 canvas.onpointerdown = (e) => {
   if (drag) return;
+  if (building) {
+    if (space || buildPan || e.button === 1) {
+      canvas.setPointerCapture(e.pointerId);
+      drag = { k: "Pan", x: e.clientX - ox, y: e.clientY - oy };
+    } else if (e.button === 0) {
+      const a = point(e);
+      if (inside(a.x, a.y)) goBuild(isColumn() ? a.x : a.y);
+    }
+    return;
+  }
   canvas.setPointerCapture(e.pointerId);
   let a = point(e),
     k = space || e.button === 1 ? "Pan" : e.button === 2 ? "Eraser" : tool;
@@ -526,6 +564,7 @@ canvas.onpointermove = (e) => {
 canvas.onlostpointercapture = () => {
   if (!drag) return;
   if (!["Pan", "Select"].includes(drag.k)) {
+    invalidateProgress(drag.before);
     record(drag.before);
     refresh();
   }
@@ -701,7 +740,485 @@ function inventory(n, numbered = p.mode === 2) {
     "</table>"
   );
 }
+// Build mode tracks progress independently for rows and columns. The progress
+// field is optional in older projects, and travels with saves / JSON exports.
+let building = false,
+  buildPan = false;
+let buildSound = true,
+  audioContext,
+  lastTick = -Infinity;
+try {
+  buildSound = localStorage.getItem("studio-build-sound") !== "off";
+} catch {}
+
+function emptyProgress(q) {
+  const entry = () => ({ position: 0, done: [], reverse: false });
+  return {
+    axis: q.vertical ? "columns" : "rows",
+    columns: entry(),
+    rows: entry(),
+  };
+}
+function normalizeProgress(q) {
+  const old = q.progress;
+  const next = emptyProgress(q);
+  if (old && ["columns", "rows"].includes(old.axis)) next.axis = old.axis;
+  for (const axis of ["columns", "rows"]) {
+    const length = axis === "columns" ? q.w : q.h;
+    const previous = old?.[axis];
+    if (!previous) continue;
+    next[axis] = {
+      position: clamp(
+        Number.isInteger(previous.position) ? previous.position : 0,
+        0,
+        length - 1,
+      ),
+      reverse: previous.reverse === true,
+      done: Array.isArray(previous.done)
+        ? [
+            ...new Set(
+              previous.done.filter(
+                (i) => Number.isInteger(i) && i >= 0 && i < length,
+              ),
+            ),
+          ]
+        : [],
+    };
+  }
+  q.progress = next;
+}
+function buildState() {
+  if (!p.progress) normalizeProgress(p);
+  return p.progress[p.progress.axis];
+}
+const isColumn = () => p.progress.axis === "columns";
+const axisLength = () => (isColumn() ? p.w : p.h);
+const axisName = () => (isColumn() ? "Column" : "Row");
+function strandCells(position, column = isColumn()) {
+  return Array.from(
+    { length: column ? p.h : p.w },
+    (_, i) => p.cells[column ? idx(position, i) : idx(i, position)],
+  );
+}
+function invalidateProgress(before) {
+  if (p.w !== before.w || p.h !== before.h) {
+    p.progress = emptyProgress(p);
+    return;
+  }
+  if (!p.progress) return;
+  if (
+    p.vertical !== before.vertical &&
+    !p.progress.columns.done.length &&
+    !p.progress.rows.done.length
+  )
+    p.progress.axis = p.vertical ? "columns" : "rows";
+  if (!p.progress.rows.done.length && !p.progress.columns.done.length) return;
+  // Mark changed rows and columns unfinished so edited bead runs cannot
+  // accidentally remain checked off.
+  const rows = new Set(),
+    columns = new Set();
+  for (let i = 0; i < p.cells.length; i++)
+    if (p.cells[i] !== before.cells[i]) {
+      rows.add(Math.floor(i / p.w));
+      columns.add(i % p.w);
+    }
+  p.progress.rows.done = p.progress.rows.done.filter((i) => !rows.has(i));
+  p.progress.columns.done = p.progress.columns.done.filter(
+    (i) => !columns.has(i),
+  );
+}
+let occupied = [];
+function refreshOccupied() {
+  occupied = Array.from({ length: axisLength() }, (_, i) => i).filter((i) =>
+    strandCells(i).some(Boolean),
+  );
+  const state = buildState();
+  state.done = state.done.filter((i) => occupied.includes(i));
+}
+
+// Soft plucked notes, generated locally with Web Audio. No media files or
+// network calls. Slider sounds are rate limited.
+function playBuildSound(done = false) {
+  if (!buildSound || performance.now() - lastTick < (done ? 25 : 85)) return;
+  lastTick = performance.now();
+  try {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) return;
+    audioContext ||= new Audio();
+    if (audioContext.state === "suspended")
+      audioContext.resume().catch(() => {});
+    const t = audioContext.currentTime;
+    const notes = done ? [440, 554.37, 659.25] : [440, 660];
+    notes.forEach((frequency, i) => {
+      const start = t + i * (done ? 0.048 : 0.007);
+      const oscillator = audioContext.createOscillator(),
+        gain = audioContext.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(frequency, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(
+        done ? 0.036 : i ? 0.014 : 0.045,
+        start + 0.012,
+      );
+      gain.gain.exponentialRampToValueAtTime(
+        0.0001,
+        start + (done ? 0.32 : 0.18),
+      );
+      oscillator.connect(gain);
+      gain.connect(audioContext.destination);
+      oscillator.start(start);
+      oscillator.stop(start + (done ? 0.34 : 0.2));
+      oscillator.onended = () => {
+        oscillator.disconnect();
+        gain.disconnect();
+      };
+    });
+  } catch {} // Unsupported audio never prevents pattern navigation.
+}
+function updateSoundButton() {
+  $("build-sound").innerHTML = icon(buildSound ? "volume" : "mute");
+  $("build-sound").setAttribute("aria-pressed", String(buildSound));
+  $("build-sound").title = buildSound
+    ? "Mute build sounds"
+    : "Enable build sounds";
+  $("build-sound").setAttribute("aria-label", $("build-sound").title);
+}
+$("build-sound").onclick = () => {
+  buildSound = !buildSound;
+  try {
+    localStorage.setItem("studio-build-sound", buildSound ? "on" : "off");
+  } catch {}
+  updateSoundButton();
+  if (buildSound) playBuildSound();
+};
+
+function chip(c) {
+  return (
+    '<span class="build-chip" style="' +
+    (c ? "background:" + c : "") +
+    '"></span>'
+  );
+}
+function renderBuild() {
+  if (!building) return;
+  const state = buildState(),
+    column = isColumn(),
+    type = axisName();
+  const position = state.position;
+  const cells = strandCells(position);
+  const present = cells.filter(Boolean);
+  const stock = new Map();
+  for (const c of present) stock.set(c, (stock.get(c) || 0) + 1);
+  const total = occupied.length;
+  const done = state.done.length;
+  const checked = state.done.includes(position);
+  const complete = total > 0 && done === total;
+  $("build-location").textContent =
+    type + " " + (position + 1) + " / " + axisLength();
+  $("build-completion").textContent =
+    done + " of " + total + " occupied " + p.progress.axis + " done";
+  $("build-meter").firstElementChild.style.width =
+    (total ? (100 * done) / total : 0) + "%";
+  $("build-meter").setAttribute(
+    "aria-valuenow",
+    String(total ? Math.round((100 * done) / total) : 0),
+  );
+  $("build-meter").setAttribute(
+    "aria-valuetext",
+    $("build-completion").textContent,
+  );
+  $("build-slider").max = axisLength();
+  $("build-slider").value = position + 1;
+  $("build-slider").setAttribute("aria-label", "Current " + type.toLowerCase());
+  $("build-slider").setAttribute(
+    "aria-valuetext",
+    type + " " + (position + 1) + " of " + axisLength(),
+  );
+  $("build-back").disabled = position === 0;
+  $("build-next").disabled = position === axisLength() - 1;
+  $("build-done").disabled = !present.length;
+  $("build-done").innerHTML =
+    icon(checked ? "undo" : "check") +
+    (checked ? "Mark unfinished" : "Done & next");
+  $("build-state").innerHTML = complete
+    ? icon("check") + "All occupied " + p.progress.axis + " completed!"
+    : checked
+      ? icon("check") + type + " completed"
+      : present.length
+        ? "Ready to thread"
+        : "Empty " + type.toLowerCase() + " · skip this position";
+  for (const button of $("build-axis").children) {
+    const active = button.dataset.axis === p.progress.axis;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+  const order = $("build-order");
+  order.options[0].text = column ? "Top to bottom" : "Left to right";
+  order.options[1].text = column ? "Bottom to top" : "Right to left";
+  order.value = state.reverse ? "reverse" : "forward";
+  // Count only the current row/column, with no waste allowance.
+  const strandCount =
+    p.limit && p.vertical === column ? Math.ceil(present.length / p.limit) : 0;
+  $("build-stats").innerHTML =
+    "<div><b>" +
+    present.length +
+    "</b>Beads</div><div><b>" +
+    stock.size +
+    "</b>Colors</div>" +
+    (strandCount > 1 ? "<div><b>" + strandCount + "</b>Strands</div>" : "");
+  $("build-inventory").innerHTML = stock.size
+    ? [...stock]
+        .sort((a, b) => b[1] - a[1])
+        .map(
+          ([c, n]) =>
+            '<div class="build-color"><span class="build-color-name">' +
+            chip(c) +
+            '<span class="build-name" title="' +
+            label(c) +
+            " · " +
+            c +
+            '">' +
+            label(c) +
+            "</span></span><b>×" +
+            n +
+            "</b></div>",
+        )
+        .join("")
+    : "<small>No beads needed.</small>";
+
+  // Trim empty ends, retain interior gaps, and group adjacent equal colors.
+  // When strand settings split a column, the run at that boundary is split too.
+  const first = cells.findIndex(Boolean),
+    last = cells.findLastIndex(Boolean);
+  const entries = [];
+  if (first >= 0) {
+    let placed = 0,
+      part = 0;
+    for (let i = first; i <= last; i++) {
+      const boundary =
+        p.limit && p.vertical === column && placed && placed % p.limit === 0;
+      if (cells[i] && boundary) part++;
+      entries.push({ c: cells[i], i, part: !cells[i] && boundary ? -1 : part });
+      if (cells[i]) placed++;
+    }
+  }
+  if (state.reverse) entries.reverse();
+  const runs = [];
+  for (const { c, i, part } of entries) {
+    const previous = runs.at(-1);
+    if (previous && previous.c === c && previous.part === part) {
+      previous.count++;
+      previous.end = i;
+    } else runs.push({ c, start: i, end: i, count: 1, part });
+  }
+  $("build-order-note").textContent =
+    (column ? "Row" : "Column") +
+    " positions · " +
+    order.options[order.selectedIndex].text.toLowerCase() +
+    (strandCount > 1 ? " · " + strandCount + " planned strands" : "");
+  $("build-sequence").innerHTML = runs.length
+    ? runs
+        .map((r, i) => {
+          const separator =
+            strandCount > 1 && (i === 0 || r.part !== runs[i - 1].part)
+              ? '<small class="strand-separator">' +
+                (r.part < 0 ? "Between strands" : "Strand " + (r.part + 1)) +
+                "</small>"
+              : "";
+          return (
+            separator +
+            '<div class="build-run' +
+            (r.c ? "" : " build-gap") +
+            '"><span class="run-position">' +
+            (r.start + 1) +
+            (r.start === r.end ? "" : "–" + (r.end + 1)) +
+            '</span><span class="run-color">' +
+            chip(r.c) +
+            (r.c ? label(r.c) : "Gap") +
+            '</span><span class="run-count">×' +
+            r.count +
+            "</span></div>"
+          );
+        })
+        .join("")
+    : "<small>No threading needed.</small>";
+}
+function syncBuildToolbar() {
+  document.documentElement.classList.toggle("building", building);
+  $("build").classList.toggle("active", building);
+  $("build").setAttribute("aria-pressed", String(building));
+  $("build").innerHTML =
+    icon("focus") + (building ? "Edit mode" : "Build mode");
+  $("build").title = building
+    ? "Return to editing"
+    : "Follow your physical pattern";
+  $("build-controls").hidden = !building;
+  $("build-panel").hidden = !building;
+  $("build-view-wrap").hidden = !building;
+  $("build-view").value = p.mode;
+  [...$("modes").children].forEach((b, i) =>
+    b.classList.toggle("active", i === p.mode),
+  );
+  document
+    .querySelectorAll(".design-panel")
+    .forEach((el) => (el.hidden = building));
+  for (const id of ["size", "edit", "import"]) $(id).disabled = building;
+  $("undo").disabled = building || !historyBack.length;
+  $("redo").disabled = building || !ahead.length;
+  for (const key in shortcuts) {
+    $(key).disabled = building && key !== "Pan";
+    $(key).classList.toggle(
+      "active",
+      building ? key === "Pan" && buildPan : key === tool,
+    );
+  }
+  $("tool").textContent = building ? "Build mode" : tool;
+  canvas.style.cursor = building
+    ? buildPan
+      ? "grab"
+      : "pointer"
+    : tool === "Pan"
+      ? "grab"
+      : "crosshair";
+}
+function setBuilding(on) {
+  if (drag) return;
+  building = on;
+  buildPan = false;
+  sel = null;
+  syncBuildToolbar();
+  if (building) {
+    refreshOccupied();
+    renderBuild();
+    updateSoundButton();
+  }
+  fit();
+}
+$("build").onclick = () => setBuilding(!building);
+$("build-view").onchange = (e) => {
+  p.mode = Number(e.target.value);
+  draw();
+};
+function focusInView() {
+  const middle = (buildState().position + 0.5) * scale;
+  if (isColumn()) {
+    const screen = ox + middle;
+    if (
+      screen < Math.min(scale / 2, canvas.clientWidth / 2) ||
+      screen > canvas.clientWidth - Math.min(scale / 2, canvas.clientWidth / 2)
+    )
+      ox = canvas.clientWidth / 2 - middle;
+  } else {
+    const available = Math.max(1, canvas.clientHeight - 55);
+    const screen = oy + middle;
+    if (
+      screen < Math.min(scale / 2, available / 2) ||
+      screen > available - Math.min(scale / 2, available / 2)
+    )
+      oy = available / 2 - middle;
+  }
+}
+function goBuild(position, sound = true) {
+  const state = buildState();
+  position = clamp(position, 0, axisLength() - 1);
+  if (state.position === position) return;
+  state.position = position;
+  focusInView();
+  renderBuild();
+  draw();
+  if (sound) playBuildSound();
+}
+$("build-slider").oninput = (e) => goBuild(Number(e.target.value) - 1);
+$("build-back").onclick = () => goBuild(buildState().position - 1);
+$("build-next").onclick = () => goBuild(buildState().position + 1);
+$("build-done").onclick = () => {
+  const state = buildState(),
+    pos = state.position;
+  if (!occupied.includes(pos)) return;
+  if (state.done.includes(pos)) {
+    state.done = state.done.filter((i) => i !== pos);
+    renderBuild();
+    draw();
+    playBuildSound();
+    return;
+  }
+  state.done.push(pos);
+  const pending = occupied.filter((i) => !state.done.includes(i));
+  const next = pending.find((i) => i > pos) ?? pending[0];
+  if (next !== undefined) goBuild(next, false);
+  else {
+    renderBuild();
+    draw();
+  }
+  playBuildSound(true);
+};
+for (const b of $("build-axis").children)
+  b.onclick = () => {
+    if (p.progress.axis === b.dataset.axis) return;
+    p.progress.axis = b.dataset.axis;
+    refreshOccupied();
+    focusInView();
+    renderBuild();
+    draw();
+    playBuildSound();
+  };
+$("build-order").onchange = (e) => {
+  buildState().reverse = e.target.value === "reverse";
+  renderBuild();
+  playBuildSound();
+};
+$("build-reset").onclick = () => {
+  if (!confirm("Reset completed " + p.progress.axis + " for this project?"))
+    return;
+  buildState().done = [];
+  buildState().position = occupied[0] ?? 0;
+  focusInView();
+  renderBuild();
+  draw();
+};
+
+// Draw the dimmed regions only on the on-screen canvas, so PNG and printed
+// patterns stay untouched. The active line retains its original bead colors.
+function renderFocus(g, s) {
+  const column = isColumn(),
+    max = (column ? p.w : p.h) * s;
+  const start = buildState().position * s,
+    end = start + s;
+  const cross = (column ? p.h : p.w) * s;
+  g.save();
+  g.beginPath();
+  g.rect(0, 0, p.w * s, p.h * s);
+  g.clip();
+  const shade = (from, to, left) => {
+    if (to <= from) return;
+    g.fillStyle = "rgba(12, 20, 25, .64)";
+    if (column) g.fillRect(from, 0, to - from, cross);
+    else g.fillRect(0, from, cross, to - from);
+    const band = Math.min(s * 2.5, to - from);
+    const a = left ? to - band : from,
+      b = left ? to : from + band;
+    const gradient = column
+      ? g.createLinearGradient(a, 0, b, 0)
+      : g.createLinearGradient(0, a, 0, b);
+    gradient.addColorStop(left ? 0 : 1, "rgba(7, 14, 20, 0)");
+    gradient.addColorStop(left ? 1 : 0, "rgba(7, 14, 20, .55)");
+    g.fillStyle = gradient;
+    if (column) g.fillRect(a, 0, b - a, cross);
+    else g.fillRect(0, a, cross, b - a);
+  };
+  shade(0, start, true);
+  shade(end, max, false);
+  const width = Math.min(1.7, s * 0.18);
+  g.strokeStyle = "#a9f6dd";
+  g.lineWidth = width;
+  if (column)
+    g.strokeRect(start + width / 2, width / 2, s - width, cross - width);
+  else g.strokeRect(width / 2, start + width / 2, cross - width, s - width);
+  g.restore();
+}
+
 function refresh(reset = false) {
+  normalizeProgress(p);
   const { n, strands, meters, required } = materials();
   $("stats").innerHTML = [
     [n, "Beads"],
@@ -728,8 +1245,11 @@ function refresh(reset = false) {
   [...$("modes").children].forEach((b, i) =>
     b.classList.toggle("active", i === p.mode),
   );
-  $("undo").disabled = !historyBack.length;
-  $("redo").disabled = !ahead.length;
+  syncBuildToolbar();
+  if (building) {
+    refreshOccupied();
+    renderBuild();
+  }
   swatches();
   reset ? fit() : draw();
 }
@@ -1263,8 +1783,9 @@ function loadProject(q) {
     throw Error("Invalid project");
   change(() => {
     p = q;
+    normalizeProgress(p);
     sel = null;
-    choose("Pencil");
+    if (!building) choose("Pencil");
   }, true);
 }
 const prefix = "bead-studio:";
@@ -1496,7 +2017,35 @@ $("edit").onclick = () =>
       ),
   });
 window.onkeydown = (e) => {
-  if (dialog.open || e.target.tagName === "INPUT" || drag) return;
+  if (dialog.open || drag) return;
+  if (building) {
+    const tag = e.target.tagName;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      $("save").click();
+      return;
+    }
+    if (e.key === "Escape") {
+      setBuilding(false);
+      return;
+    }
+    if (["INPUT", "SELECT", "TEXTAREA"].includes(tag)) return;
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
+      e.preventDefault();
+      goBuild(
+        buildState().position +
+          (["ArrowLeft", "ArrowUp"].includes(e.key) ? -1 : 1),
+      );
+      return;
+    }
+    if (e.key === " " && tag !== "BUTTON") {
+      space = true;
+      e.preventDefault();
+    }
+    if (e.key.toLowerCase() === "h") choose("Pan");
+    return;
+  }
+  if (e.target.tagName === "INPUT") return;
   const k = e.key.toUpperCase();
   if (e.ctrlKey || e.metaKey) {
     if (["Z", "Y", "S"].includes(k)) {
@@ -1520,8 +2069,11 @@ window.onkeyup = (e) => {
   if (e.key === " ") space = false;
 };
 window.onblur = () => (space = false);
+normalizeProgress(p);
 choose("Pencil");
 refresh(true);
+$("build-next").innerHTML = "Next" + icon("right");
+updateSoundButton();
 
 try {
   setTheme(localStorage.getItem("studio-theme") === "dark");
